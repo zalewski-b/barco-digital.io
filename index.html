@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <title>Digital Signage</title>
+  <style>
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071b29}
+    .slide{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1s ease-in-out}
+    .slide.active{opacity:1}
+  </style>
+</head>
+<body>
+  <img class="slide active" src="blue-assets.png" alt="Blue Assets">
+  <img class="slide" src="ryspro.png" alt="Ryspro">
+  <script>
+    const slides=[...document.querySelectorAll('.slide')];
+    let current=0;
+    setInterval(()=>{
+      slides[current].classList.remove('active');
+      current=(current+1)%slides.length;
+      slides[current].classList.add('active');
+    },15000);
+  </script>
+</body>
+</html>
