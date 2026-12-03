@@ -1,27 +1,168 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <title>Digital Signage</title>
-  <style>
-    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071b29}
-    .slide{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1s ease-in-out}
-    .slide.active{opacity:1}
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Digital Signage</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    cursor: none;
+  }
+  .slide {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+  }
+  .slide.on {
+    opacity: 1;
+  }
+  #dbg {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    z-index: 2;
+    display: none;
+    padding: 6px 10px;
+    font: 16px/1.35 monospace;
+    color: #0f0;
+    background: rgba(0, 0, 0, 0.7);
+    white-space: pre;
+  }
+</style>
 </head>
 <body>
-  <img class="slide active" src="blue-assets.png" alt="Blue Assets">
-  <img class="slide" src="ryspro.png" alt="Ryspro">
-  <script>
-    const slides=[...document.querySelectorAll('.slide')];
-    let current=0;
-    setInterval(()=>{
-      slides[current].classList.remove('active');
-      current=(current+1)%slides.length;
-      slides[current].classList.add('active');
-    },15000);
-  </script>
+<!--
+  Grafiki: dwa stałe elementy <img>. Rotacja tylko przełącza klasę "on".
+  Strona nie tworzy nowych elementów, nie robi reload i nie używa wideo ani animacji.
+  Grafiki przygotuj w rozdzielczości wyjścia Base Unit (zwykle 1920x1080).
+-->
+<img class="slide on" src="blue-assets.png" alt="">
+<img class="slide" src="ryspro.png" alt="">
+<div id="dbg"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var INTERVAL_MS = 15000; // czas wyświetlania jednej grafiki
+  var RETRY_MS = 60000;    // ponowna próba wczytania grafiki po błędzie
+
+  var slides = document.querySelectorAll('.slide');
+  var baseSrc = [];
+  var ready = [];
+  var current = 0;
+  var cycles = 0;
+  var errors = 0;
+
+  function markReady(i) { ready[i] = true; }
+
+  function markError(i) {
+    ready[i] = false;
+    errors++;
+    setTimeout(function () {
+      // Ten sam element, nowy adres z parametrem, żeby ominąć cache po błędzie.
+      slides[i].src = baseSrc[i] + '?r=' + Date.now();
+    }, RETRY_MS);
+  }
+
+  for (var i = 0; i < slides.length; i++) {
+    (function (idx) {
+      var img = slides[idx];
+      baseSrc[idx] = img.getAttribute('src');
+      ready[idx] = img.complete && img.naturalWidth > 0;
+      img.addEventListener('load', function () { markReady(idx); });
+      img.addEventListener('error', function () { markError(idx); });
+    })(i);
+  }
+
+  function next() {
+    if (slides.length < 2) return;
+    for (var step = 1; step < slides.length; step++) {
+      var j = (current + step) % slides.length;
+      if (ready[j]) {
+        slides[current].classList.remove('on');
+        slides[j].classList.add('on');
+        current = j;
+        cycles++;
+        return;
+      }
+    }
+    // Żadna inna grafika nie jest gotowa: zostaje bieżąca.
+  }
+
+  setInterval(next, INTERVAL_MS);
+
+  // ---------- Tryb diagnostyczny: dodaj ?debug=1 do adresu ----------
+  if (!/[?&]debug=1(&|$)/.test(location.search)) return;
+
+  var dbg = document.getElementById('dbg');
+  dbg.style.display = 'block';
+  var startedAt = Date.now();
+
+  // Licznik załadowań strony. LocalStorage na ClickShare przeżywa restart aplikacji signage,
+  // więc wzrost licznika = Base Unit przeładował stronę.
+  var loads = '?';
+  var prevLoad = '-';
+  try {
+    var n = parseInt(localStorage.getItem('sig_loads') || '0', 10) + 1;
+    prevLoad = localStorage.getItem('sig_last_load') || '-';
+    localStorage.setItem('sig_loads', String(n));
+    localStorage.setItem('sig_last_load', new Date().toISOString());
+    loads = String(n);
+  } catch (e) {
+    loads = 'brak localStorage';
+  }
+
+  function fmt(ms) {
+    var s = Math.floor(ms / 1000);
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    s = s % 60;
+    return h + 'h ' + (m < 10 ? '0' : '') + m + 'm ' + (s < 10 ? '0' : '') + s + 's';
+  }
+
+  function heap() {
+    var pm = window.performance && performance.memory;
+    if (!pm) return 'n/d';
+    return (pm.usedJSHeapSize / 1048576).toFixed(1) + ' MB / limit ' +
+           (pm.jsHeapSizeLimit / 1048576).toFixed(0) + ' MB';
+  }
+
+  function imgInfo() {
+    var out = [];
+    for (var k = 0; k < slides.length; k++) {
+      var im = slides[k];
+      out.push(baseSrc[k] + ': ' + (ready[k] ? im.naturalWidth + 'x' + im.naturalHeight : 'NIE WCZYTANA'));
+    }
+    return out.join('\n');
+  }
+
+  function render() {
+    var dpr = window.devicePixelRatio || 1;
+    dbg.textContent =
+      'czas od załadowania: ' + fmt(Date.now() - startedAt) + '\n' +
+      'załadowań strony:    ' + loads + '\n' +
+      'poprzednie (UTC):    ' + prevLoad + '\n' +
+      'zmian slajdu:        ' + cycles + '\n' +
+      'błędów grafik:       ' + errors + '\n' +
+      'pamięć JS:           ' + heap() + '\n' +
+      'ekran:               ' + Math.round(innerWidth * dpr) + 'x' + Math.round(innerHeight * dpr) + '\n' +
+      imgInfo();
+  }
+
+  render();
+  setInterval(render, 1000);
+})();
+</script>
 </body>
 </html>
